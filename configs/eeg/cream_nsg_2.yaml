@@ -1,0 +1,139 @@
+# CREAM with Neural Semantic Geometry Configuration
+# 集成神经语义几何假设的配置文件
+
+dataset: eeg
+z_dim: 1024
+seed: 0
+
+# 模型配置
+models:
+  brain:
+    target: base.models.EEGProjectLayer
+    params:
+      input_dim: 460  # 17 channels * 1000ms / 37 (downsample factor)
+      output_dim: 1024
+      dropout: 0.1
+
+# 数据配置
+data:
+  dataset_name: 'things_eeg'
+  data_path: 'data/things_eeg'
+  train_batch_size: 1024
+  val_batch_size: 200
+  test_batch_size: 200
+  num_workers: 8
+  pin_memory: true
+  persistent_workers: true
+  prefetch_factor: 2
+  
+  # 通道选择 (17个视觉相关通道)
+  channels: ['O1', 'O2', 'Oz', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'Pz', 'PO3', 'PO4', 'PO7', 'PO8', 'POz']
+  time_window: [0, 1000]  # 0-1000ms post-stimulus
+  
+  # 图像预处理
+  blur_type:
+    # target: base.inpating_data.DirectT
+    target: base.inpating_data.FoveaBlur
+    params:
+      h: 224
+      w: 224
+      blur_kernel_size: 51
+      curve_type: exp
+      system_g: 3
+
+# 可学习人眼注视（默认关闭；开启后走在线特征提取）
+learnable_foveation:
+  enable: false
+  type: maskblend   # maskblend | stn | glimpse
+  image_size: [224, 224]
+  # MaskBlend 参数
+  num_kernels: 4
+  sigmas: [0.5, 1.0, 2.0, 4.0]
+  budget_ratio: 0.30
+  lambda_budget: 1.0e-2
+  lambda_tv: 1.0e-3
+  # STN 参数
+  background_sigmas: [2.0, 4.0]
+  # Glimpse 参数
+  num_glimpses: 3
+  sigma: 0.15
+  # 动态token聚合（可选）
+  dynamic_token:
+    enable: false
+    hidden_dim: 512
+    max_tokens: 64
+    lambda_entropy: 1.0e-3
+
+# CREAM配置 (协作式质量感知机制)
+cream:
+  cdp:  # 协作式难度分区器
+    alpha: 0.05      # EMA动量 (置信区间法，当前实现中z固定为1.96)
+    gamma: 0.3       # 批次与EMA的混合权重
+    lower_q: 0.25    # 下分位数阈值 (推荐使用)
+    upper_q: 0.75    # 上分位数阈值 (推荐使用)
+    w_easy: 1.0      # 高质量样本权重
+    w_medium: 1.0    # 中等质量样本权重  
+    w_hard: 0.0      # 低质量样本完全不使用对比学习，仅依靠一致性挖掘
+  
+  consistency_mining:  # 一致性挖掘器
+    topk: 5           # K近邻数量
+    loss_weight: 0.2  # 一致性损失权重
+
+# 几何一致性配置 (原有的GEO模块)
+geometric_consistency:
+  enable: true
+  num_classes: 2000
+  momentum: 0.9
+  distance: l2
+  lambda_align: 1.0     # 对称距离一致性权重
+  lambda_compact: 0.1   # 类内紧凑性权重
+
+# 神经语义几何配置 (新增的NSG模块)
+neural_semantic_geometry:
+  enable: true
+  k_neighbors: 10           # 邻域大小
+  lambda_neighbor: 1.0      # 局部邻域一致性权重
+  lambda_order: 0.5         # 距离序关系保持权重
+  lambda_isomorphism: 0.3   # 几何同构性权重
+  distance_metric: cosine   # 距离度量 (cosine/euclidean)
+  temperature: 0.1          # 温度参数
+  
+  # 自适应配置
+  adaptive: true            # 启用自适应调整
+  adaptive_k: true          # 自适应调整k值
+  min_k: 5                  # 最小k值
+  max_k: 20                 # 最大k值
+  warmup_epochs: 10         # 预热轮次
+
+# 训练配置
+train:
+  epochs: 50
+  learning_rate: 1e-4
+  weight_decay: 1e-4
+  gradient_clip_val: 1.0
+  precision: 32
+  early_stopping_patience: 10
+  
+  # 损失权重
+  loss_weights:
+    w_geo: 0.1    # 原有几何一致性权重
+    w_nsg: 0.2    # 神经语义几何权重 (新增)
+    w_fov_reg: 0.0  # 可学习注视正则权重（预算/平滑等），默认不加权
+  
+  # 学习率调度
+  scheduler:
+    enable: true
+    T_max: 50
+    eta_min: 1e-6
+
+# 输出配置
+output_dir: exp_cream_nsg_default
+save_log_dir: /tf_logs
+save_top_k: 1
+save_last: true
+
+# 评估配置
+eval:
+  metrics: ['top1_accuracy', 'top5_accuracy', 'mAP', 'match_similarity']
+  save_predictions: false
+  save_features: false

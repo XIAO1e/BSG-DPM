@@ -1,0 +1,103 @@
+# CREAM with Neural Semantic Geometry Configuration (MEG)
+# 参考 EEG 配置并适配 MEG 数据管线
+
+dataset: meg
+z_dim: 1024
+seed: 0
+
+# 模型配置（脚本会按需覆盖为 base.eeg_backbone.EEGProjectLayer）
+models:
+  brain:
+    target: base.eeg_backbone.EEGProjectLayer
+    params:
+      z_dim: 1024
+      c_num: 271          # MEG 通道数
+      timesteps: [0, 201] # 与 MEG 预处理对齐
+      drop_proj: 0.3
+
+# 数据配置（与 base/data_meg.py 期望字段一致）
+data:
+  data_dir: 'data/things-meg/Preprocessed_data'
+  selected_ch: "None"   # MEG 管线中使用 None 表示不做通道选择
+  model_type: 'RN50'     # 将在脚本中由 VISUAL_BACKBONE 覆盖
+  train_batch_size: 1024
+  val_batch_size: 200
+  test_batch_size: 200
+  uncertainty_aware: False
+  train_avg: True
+  test_avg: True
+  timesteps: [0, 201]
+  blur_type:
+    target: base.inpating_data.FoveaBlur
+    params:
+      h: 224
+      w: 224
+      blur_kernel_size: 51
+      curve_type: exp
+      system_g: 3
+
+# CREAM配置 (协作式质量感知机制)
+cream:
+  cdp:
+    alpha: 0.05
+    gamma: 0.3
+    lower_q: 0.25
+    upper_q: 0.75
+    w_easy: 1.0
+    w_medium: 1.0
+    w_hard: 0.0
+  consistency_mining:
+    topk: 5
+    loss_weight: 0.2
+
+# 几何一致性配置 (原有的GEO模块)
+geometric_consistency:
+  enable: true
+  num_classes: 2000
+  momentum: 0.9
+  distance: l2
+  lambda_align: 1.0
+  lambda_compact: 0.1
+
+# 神经语义几何配置 (NSG模块)
+neural_semantic_geometry:
+  enable: true
+  k_neighbors: 10
+  lambda_neighbor: 1.0
+  lambda_order: 0.5
+  lambda_isomorphism: 0.3
+  distance_metric: cosine
+  temperature: 0.1
+  adaptive: true
+  adaptive_k: true
+  min_k: 5
+  max_k: 20
+  warmup_epochs: 10
+
+# 训练配置
+train:
+  epochs: 50
+  learning_rate: 1e-4
+  weight_decay: 1e-4
+  gradient_clip_val: 1.0
+  precision: 32
+  early_stopping_patience: 10
+  loss_weights:
+    w_geo: 0.1
+    w_nsg: 0.2
+  scheduler:
+    enable: true
+    T_max: 50
+    eta_min: 1e-6
+
+# 输出/评估配置
+output_dir: exp_cream_nsg_default
+save_log_dir: /tf_logs
+save_top_k: 1
+save_last: true
+eval:
+  metrics: ['top1_accuracy', 'top5_accuracy', 'mAP', 'match_similarity']
+  save_predictions: false
+  save_features: false
+
+
